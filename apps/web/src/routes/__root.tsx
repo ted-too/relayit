@@ -19,6 +19,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       isBillingEnabled: config.billing,
       isEmailWorkspaceEditingEnabled: config.emailWorkspaceEditing,
       isGitHubAuthEnabled: config.githubSignIn,
+      isInvitationEmailEnabled: config.invitationEmails,
       isMobile: MOBILE_REGEX.test(userAgent) || SCREEN_SIZE_REGEX.test(userAgent),
       sidebarOpen: document.cookie
         .split("; ")

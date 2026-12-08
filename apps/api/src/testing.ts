@@ -20,7 +20,7 @@ import {
   SesNotificationTopics,
 } from "@repo/provider-aws/email/webhooks";
 import { Redis, type RedisService } from "@repo/redis";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 import { HttpServer } from "effect/http";
 import { apiServer } from "./http";
 import { ApiAuth } from "./lib/auth";
@@ -138,6 +138,7 @@ export const serve = (stubs: Stubs) =>
         dashboard: { billing: false, emailWorkspaceEditing: true, githubSignIn: false },
         handleSes: stubs.handleSes,
         hostname: "127.0.0.1",
+        platformEmail: Option.none(),
         port: 0,
         unsubscribe: stubs.unsubscribe,
         unsubscribeSecrets: ["test-secret"],

@@ -48,7 +48,9 @@ type Action = "create" | "read" | "update" | "delete";
  */
 export class RequiresPermission extends Context.Service<
   RequiresPermission,
-  { readonly [Resource in "apiKey" | "domain" | "template"]?: ReadonlyArray<Action> }
+  {
+    readonly [Resource in "apiKey" | "domain" | "template"]?: ReadonlyArray<Action>;
+  } & { readonly invitation?: ReadonlyArray<"cancel" | "create"> }
 >()("contracts/dashboard/RequiresPermission") {}
 
 /** Resolves the session cookie to its user; 401 without one. */

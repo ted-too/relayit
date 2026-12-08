@@ -34,10 +34,12 @@ import {
   DashboardConfig,
   Domain,
   EntryPreview,
+  InviteMemberInput,
   LinkReactEmailInput,
   PauseDomainInput,
   PreviewEntryInput,
   ProjectRef,
+  SentInvitation,
   Template,
   UpdateTemplateInput,
   Workspace,
@@ -134,6 +136,31 @@ export class DomainsApi extends HttpApiGroup.make("domains")
   )
   .middleware(ProjectAccess)
   .prefix("/projects/:orgSlug/domains") {}
+
+const invitation = { ...project, invitationId: Schema.String };
+
+/**
+ * Invitations to a Project, made here so the inviter learns whether the email went out.
+ * The rest of an invitation's life (listing, cancelling, accepting, declining) and of a
+ * membership (changing a role, removing) is better-auth's, through its client.
+ */
+export class InvitationsApi extends HttpApiGroup.make("invitations")
+  .add(
+    HttpApiEndpoint.post("create", "/", {
+      error: failures,
+      params: project,
+      payload: InviteMemberInput,
+      success: SentInvitation,
+    }).annotate(RequiresPermission, { invitation: ["create"] }),
+    // Renews the invitation's expiry and emails it again; an expired one is replaced.
+    HttpApiEndpoint.post("resend", "/:invitationId/resend", {
+      error: failures,
+      params: invitation,
+      success: SentInvitation,
+    }).annotate(RequiresPermission, { invitation: ["create"] }),
+  )
+  .middleware(ProjectAccess)
+  .prefix("/projects/:orgSlug/invitations") {}
 
 /**
  * What only a platform admin does. Pausing a Domain is here and nowhere in a Project's own
@@ -270,6 +297,7 @@ export class DashboardApi extends HttpApi.make("dashboard")
   .add(ProjectsApi)
   .add(ApiKeysApi)
   .add(DomainsApi)
+  .add(InvitationsApi)
   .add(AdminApi)
   .add(TemplatesApi)
   .add(WorkspacesApi) {}

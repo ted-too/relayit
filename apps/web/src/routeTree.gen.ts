@@ -25,6 +25,7 @@ import { Route as AuthdOrgSlugProjectRouteImport } from './routes/_authd/$orgSlu
 import { Route as AuthdAdminIndexRouteImport } from './routes/_authd/admin/index'
 import { Route as AuthdAdminProjectsRouteImport } from './routes/_authd/admin/projects'
 import { Route as AuthdAdminUsersRouteImport } from './routes/_authd/admin/users'
+import { Route as AuthdInvitationsInvitationIdRouteImport } from './routes/_authd/invitations.$invitationId'
 import { Route as AuthdUserAccountRouteImport } from './routes/_authd/user.account'
 import { Route as AuthdUserBillingRouteImport } from './routes/_authd/user.billing'
 import { Route as UnsubscribeOrgSlugContactIdRouteImport } from './routes/unsubscribe.$orgSlug.$contactId'
@@ -114,6 +115,12 @@ const AuthdAdminUsersRoute = AuthdAdminUsersRouteImport.update({
   path: '/users',
   getParentRoute: () => AuthdAdminRoute,
 } as any)
+const AuthdInvitationsInvitationIdRoute =
+  AuthdInvitationsInvitationIdRouteImport.update({
+    id: '/invitations/$invitationId',
+    path: '/invitations/$invitationId',
+    getParentRoute: () => AuthdRoute,
+  } as any)
 const AuthdUserAccountRoute = AuthdUserAccountRouteImport.update({
   id: '/account',
   path: '/account',
@@ -180,6 +187,7 @@ export interface FileRoutesByFullPath {
   '/$orgSlug/project': typeof AuthdOrgSlugProjectRoute
   '/admin/projects': typeof AuthdAdminProjectsRoute
   '/admin/users': typeof AuthdAdminUsersRoute
+  '/invitations/$invitationId': typeof AuthdInvitationsInvitationIdRoute
   '/user/account': typeof AuthdUserAccountRoute
   '/user/billing': typeof AuthdUserBillingRoute
   '/unsubscribe/$orgSlug/$contactId': typeof UnsubscribeOrgSlugContactIdRoute
@@ -204,6 +212,7 @@ export interface FileRoutesByTo {
   '/$orgSlug/project': typeof AuthdOrgSlugProjectRoute
   '/admin/projects': typeof AuthdAdminProjectsRoute
   '/admin/users': typeof AuthdAdminUsersRoute
+  '/invitations/$invitationId': typeof AuthdInvitationsInvitationIdRoute
   '/user/account': typeof AuthdUserAccountRoute
   '/user/billing': typeof AuthdUserBillingRoute
   '/unsubscribe/$orgSlug/$contactId': typeof UnsubscribeOrgSlugContactIdRoute
@@ -232,6 +241,7 @@ export interface FileRoutesById {
   '/_authd/$orgSlug/project': typeof AuthdOrgSlugProjectRoute
   '/_authd/admin/projects': typeof AuthdAdminProjectsRoute
   '/_authd/admin/users': typeof AuthdAdminUsersRoute
+  '/_authd/invitations/$invitationId': typeof AuthdInvitationsInvitationIdRoute
   '/_authd/user/account': typeof AuthdUserAccountRoute
   '/_authd/user/billing': typeof AuthdUserBillingRoute
   '/unsubscribe/$orgSlug/$contactId': typeof UnsubscribeOrgSlugContactIdRoute
@@ -260,6 +270,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/project'
     | '/admin/projects'
     | '/admin/users'
+    | '/invitations/$invitationId'
     | '/user/account'
     | '/user/billing'
     | '/unsubscribe/$orgSlug/$contactId'
@@ -284,6 +295,7 @@ export interface FileRouteTypes {
     | '/$orgSlug/project'
     | '/admin/projects'
     | '/admin/users'
+    | '/invitations/$invitationId'
     | '/user/account'
     | '/user/billing'
     | '/unsubscribe/$orgSlug/$contactId'
@@ -311,6 +323,7 @@ export interface FileRouteTypes {
     | '/_authd/$orgSlug/project'
     | '/_authd/admin/projects'
     | '/_authd/admin/users'
+    | '/_authd/invitations/$invitationId'
     | '/_authd/user/account'
     | '/_authd/user/billing'
     | '/unsubscribe/$orgSlug/$contactId'
@@ -443,6 +456,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/users'
       preLoaderRoute: typeof AuthdAdminUsersRouteImport
       parentRoute: typeof AuthdAdminRoute
+    }
+    '/_authd/invitations/$invitationId': {
+      id: '/_authd/invitations/$invitationId'
+      path: '/invitations/$invitationId'
+      fullPath: '/invitations/$invitationId'
+      preLoaderRoute: typeof AuthdInvitationsInvitationIdRouteImport
+      parentRoute: typeof AuthdRoute
     }
     '/_authd/user/account': {
       id: '/_authd/user/account'
@@ -579,6 +599,7 @@ interface AuthdRouteChildren {
   AuthdCreateProjectRoute: typeof AuthdCreateProjectRoute
   AuthdUserRoute: typeof AuthdUserRouteWithChildren
   AuthdIndexRoute: typeof AuthdIndexRoute
+  AuthdInvitationsInvitationIdRoute: typeof AuthdInvitationsInvitationIdRoute
 }
 
 const AuthdRouteChildren: AuthdRouteChildren = {
@@ -587,6 +608,7 @@ const AuthdRouteChildren: AuthdRouteChildren = {
   AuthdCreateProjectRoute: AuthdCreateProjectRoute,
   AuthdUserRoute: AuthdUserRouteWithChildren,
   AuthdIndexRoute: AuthdIndexRoute,
+  AuthdInvitationsInvitationIdRoute: AuthdInvitationsInvitationIdRoute,
 }
 
 const AuthdRouteWithChildren = AuthdRoute._addFileChildren(AuthdRouteChildren)

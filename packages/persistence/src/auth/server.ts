@@ -311,6 +311,14 @@ export const createAuth = ({
           admin: organizationAdminRole,
           member: organizationMemberRole,
         },
+        invitationExpiresIn: 7 * 24 * 60 * 60,
+        // Relayit verifies no email address, so better-auth's default for ids it didn't
+        // generate (verified email only) would let nobody accept. Holding the link is the
+        // proof instead: it reaches only the invited address, and its id (a typeid, 74
+        // random bits) is shown to no one else but the Project's owners and admins, who
+        // alone may list invitations. better-auth still requires the session's email to be
+        // the invited one.
+        requireEmailVerificationOnInvitation: false,
         schema: {
           organization: {
             additionalFields: {

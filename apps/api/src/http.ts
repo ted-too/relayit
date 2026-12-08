@@ -4,7 +4,7 @@ import type { handleListUnsubscribeOneClick } from "@repo/channels/email/deliver
 import { logEffectFailure } from "@repo/logging";
 import type { handleSesNotification } from "@repo/provider-aws/email/webhooks";
 import { BunHttpServer } from "@effect/platform-bun";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import {
   HttpEffect,
   HttpMiddleware,
@@ -15,6 +15,7 @@ import {
 import { HttpApiBuilder, HttpApiScalar } from "effect/http-api";
 import { Api, MAX_SEND_BODY_BYTES } from "./api";
 import { dashboardRoutes } from "./dashboard/http";
+import { InvitationLinkBase, PlatformEmail } from "./dashboard/invitations";
 import { EmailWorkspaceEditing } from "./dashboard/workspaces";
 import { ApiKeyAuthLive, LegacyApiKeyAuthLive } from "./lib/api-key";
 import { bodyLimit } from "./lib/body-limit";
@@ -102,6 +103,8 @@ export const apiServer = (options: {
     readonly emailWorkspaceEditing: boolean;
     readonly githubSignIn: boolean;
   };
+  /** Who sends Relayit's own mail, invitations so far; none, and none is sent. */
+  readonly platformEmail: PlatformEmail["Service"];
   /** Every better-auth secret, current first, any of which may have signed an unsubscribe link. */
   readonly unsubscribeSecrets: ReadonlyArray<string>;
   readonly accept?: typeof acceptTransactionalEmail;
@@ -120,7 +123,11 @@ export const apiServer = (options: {
         HttpApiScalar.layerCdn(Api, { path: "/docs" }),
       ).pipe(Layer.provide(HttpRouter.middleware(bodyLimit).layer)),
       Layer.mergeAll(
-        dashboardRoutes({ ...options.dashboard, appOrigin: options.appOrigin }),
+        dashboardRoutes({
+          ...options.dashboard,
+          appOrigin: options.appOrigin,
+          invitationEmails: Option.isSome(options.platformEmail),
+        }),
         authRoutes,
         unsubscribeRoutes({
           appOrigin: options.appOrigin,
@@ -162,7 +169,13 @@ export const apiServer = (options: {
       },
     },
   ).pipe(
-    Layer.provide(Layer.succeed(EmailWorkspaceEditing, options.dashboard.emailWorkspaceEditing)),
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(EmailWorkspaceEditing, options.dashboard.emailWorkspaceEditing),
+        Layer.succeed(PlatformEmail, options.platformEmail),
+        Layer.succeed(InvitationLinkBase, options.appOrigin),
+      ),
+    ),
     // Bun closes a connection idle this long, by its documentation even while the route
     // is still answering. A send may spend `ATTACHMENTS_DEADLINE_SECONDS` on its
     // attachments, then up to 30 seconds more on the rest of accept (the sender and

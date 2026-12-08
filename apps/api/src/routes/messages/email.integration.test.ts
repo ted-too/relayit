@@ -10,7 +10,7 @@ import {
 } from "@repo/channels/email/attachment-policy";
 import { createPromiseDb } from "@repo/persistence/db/promise";
 import { customDomain, organizationDomain } from "@repo/persistence/db/schema";
-import { ConfigProvider, Context, Effect, Layer } from "effect";
+import { ConfigProvider, Context, Effect, Layer, Option } from "effect";
 import { HttpServer } from "effect/http";
 import { typeid } from "typeid-js";
 import { apiConfig } from "../../env";
@@ -53,6 +53,7 @@ describe("POST /messages/email with attachments (PostgreSQL, Redis)", () => {
             appOrigin: APP,
             dashboard: { billing: false, emailWorkspaceEditing: true, githubSignIn: false },
             hostname: "127.0.0.1",
+            platformEmail: Option.none(),
             port: 0,
             unsubscribeSecrets: ["test-secret"],
           }),

@@ -42,6 +42,7 @@ export const RESERVED_PROJECT_SLUGS: ReadonlySet<string> = new Set([
   "assets",
   "auth",
   "create-project",
+  "invitations",
   "unsubscribe",
   "user",
 ]);
@@ -98,13 +99,53 @@ export const ProjectRef = Schema.Struct({
 });
 
 /**
- * Whether this deployment bills through Stripe, offers GitHub sign-in, and lets Email
- * Workspaces be edited, previewed and published (`EMAIL_WORKSPACE_EDITING=enabled`).
+ * Whether this deployment bills through Stripe, offers GitHub sign-in, lets Email
+ * Workspaces be edited, previewed and published (`EMAIL_WORKSPACE_EDITING=enabled`), and
+ * emails invitations (`PLATFORM_EMAIL_FROM` and `PLATFORM_EMAIL_PROJECT`).
  */
 export const DashboardConfig = Schema.Struct({
   billing: Schema.Boolean,
   emailWorkspaceEditing: Schema.Boolean,
   githubSignIn: Schema.Boolean,
+  invitationEmails: Schema.Boolean,
+});
+
+/**
+ * The roles an invitation may offer. An owner is never invited: ownership is handed over
+ * to someone already in the Project.
+ */
+export const InvitationRole = Schema.Literals(["admin", "member"]);
+
+export const InviteMemberInput = Schema.Struct({
+  email: Schema.String.pipe(
+    Schema.decodeTo(Schema.Trimmed, SchemaTransformation.trim()),
+    Schema.decodeTo(
+      Schema.String.check(
+        Schema.isMaxLength(254),
+        Schema.isPattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, { message: "Enter an email address" }),
+      ),
+      SchemaTransformation.toLowerCase(),
+    ),
+  ),
+  role: InvitationRole,
+});
+
+export const Invitation = Schema.Struct({
+  email: Schema.String,
+  expiresAt: Schema.Date,
+  id: Schema.String,
+  role: Schema.String,
+});
+
+/**
+ * An invitation made or renewed, and what became of its email: `sent` once accepted for
+ * delivery, `not_configured` when the deployment sends no mail of its own, `failed` when it
+ * does and this one was refused. Whatever it says, the invitation stands, and its link can
+ * be shared by hand.
+ */
+export const SentInvitation = Schema.Struct({
+  email: Schema.Literals(["sent", "not_configured", "failed"]),
+  invitation: Invitation,
 });
 
 export const ApiKeyInput = Schema.Struct({
