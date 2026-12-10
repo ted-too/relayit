@@ -186,9 +186,15 @@ export const organization = pgTable(
     billingUserId: text("billing_user_id").references(() => user.id, {
       onDelete: "set null",
     }),
+    // Relayit HQ, the deployment's own Project: the worker makes it, Relayit's own mail
+    // (invitations) is sent as it, and it is held to no Plan. At most one.
+    platform: boolean("platform").default(false).notNull(),
   },
   (table) => [
     uniqueIndex("organization_slug_uidx").on(table.slug),
+    uniqueIndex("organization_platform_uidx")
+      .on(table.platform)
+      .where(sql`${table.platform}`),
     index("organization_sandbox_domain_idx").on(table.sandboxDomainId),
     index("organization_billing_user_idx").on(table.billingUserId),
   ],

@@ -5,7 +5,7 @@ import {
   MAX_ATTACHMENTS,
   MAX_TOTAL_ATTACHMENT_BYTES,
 } from "@repo/channels/email/attachment-policy";
-import type { EmailFrom } from "@repo/persistence/db/validators/channels/email";
+import { isEmailAddress, tryParseEmailFrom } from "@repo/channels/email/sender";
 import { Schema } from "effect";
 
 /** Max recipients per to/cc/bcc field. */
@@ -14,19 +14,12 @@ const MAX_RECIPIENTS = 50;
 /** Tag name/value charset. */
 const TAG_TOKEN = /^[a-zA-Z0-9_-]+$/;
 
-const FROM_ANGLE_ADDR = /^(.*?)\s*<([^<>]+)>\s*$/;
-const FROM_QUOTED_NAME = /^"(.*)"$/;
-
-// The `email` and `uri` formats the api validated against before it moved to Effect
-// (Elysia's, from ajv-formats). Kept as they were, so no address or attachment URL a
-// customer sends changes between accepted and refused.
-const EMAIL_FORMAT =
-  /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
+// The `uri` format the api validated against before it moved to Effect (Elysia's, from
+// ajv-formats). Kept as it was, so no attachment URL a customer sends changes between
+// accepted and refused. The `email` one is `isEmailAddress`.
 const NOT_URI_FRAGMENT = /\/|:/;
 const URI_FORMAT =
   /^(?:[a-z][a-z0-9+\-.]*:)(?:\/?\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?(?:\[(?:(?:(?:(?:[0-9a-f]{1,4}:){6}|::(?:[0-9a-f]{1,4}:){5}|(?:[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){4}|(?:(?:[0-9a-f]{1,4}:){0,1}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){3}|(?:(?:[0-9a-f]{1,4}:){0,2}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){2}|(?:(?:[0-9a-f]{1,4}:){0,3}[0-9a-f]{1,4})?::[0-9a-f]{1,4}:|(?:(?:[0-9a-f]{1,4}:){0,4}[0-9a-f]{1,4})?::)(?:[0-9a-f]{1,4}:[0-9a-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?))|(?:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4})?::[0-9a-f]{1,4}|(?:(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})?::)|[Vv][0-9a-f]+\.[a-z0-9\-._~!$&'()*+,;=:]+)\]|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)|(?:[a-z0-9\-._~!$&'()*+,;=]|%[0-9a-f]{2})*)(?::\d*)?(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*|\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)(?:\?(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?(?:#(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?$/i;
-
-export const isEmailAddress = (value: string) => EMAIL_FORMAT.test(value);
 
 /** A string in the `email` format; the legacy endpoints use it too. */
 export const EmailAddressString = Schema.String.check(
@@ -79,32 +72,6 @@ const Recipient = Schema.Union([
   identifier: "Recipient",
   title: "Recipient",
 });
-
-export function parseEmailFrom(value: string): EmailFrom {
-  const trimmed = value.trim();
-  const angled = trimmed.match(FROM_ANGLE_ADDR);
-  if (angled?.[2]) {
-    const rawName = angled[1]?.trim() ?? "";
-    const name = rawName.replace(FROM_QUOTED_NAME, "$1").trim();
-    const address = angled[2].trim().toLowerCase();
-    return {
-      ...(name.length > 0 ? { name } : {}),
-      address,
-      normalized: trimmed,
-    };
-  }
-
-  const address = trimmed.toLowerCase();
-  return { address, normalized: address };
-}
-
-export function tryParseEmailFrom(value: string): EmailFrom | undefined {
-  const parsed = parseEmailFrom(value);
-  if (!isEmailAddress(parsed.address)) {
-    return;
-  }
-  return parsed;
-}
 
 const attachmentMeta = {
   content_id: Schema.optionalKey(

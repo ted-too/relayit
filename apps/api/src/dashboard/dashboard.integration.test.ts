@@ -10,6 +10,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, layer, test } from "@effect/vitest";
+import { ensurePlatformProject, PLATFORM_PROJECT_SLUG } from "@repo/channels/email/platform";
 import { makeLocalObjectStorageLive, ObjectStorage } from "@repo/object-storage";
 import { setBanned, setPlatformAdmin } from "@repo/persistence/auth/platform-admin";
 import { ensureUserLimits } from "@repo/persistence/auth/plans";
@@ -83,7 +84,7 @@ describe("dashboard operations (PostgreSQL, Redis)", () => {
                 githubSignIn: false,
               },
               hostname: "127.0.0.1",
-              platformEmail: config.platformEmail,
+              platformEmail: config.platformEmailFrom,
               port: 0,
               unsubscribeSecrets: ["test-secret"],
             }),
@@ -1885,13 +1886,9 @@ describe("dashboard operations (PostgreSQL, Redis)", () => {
     );
   });
 
-  /** The api sending Relayit's own mail as the Project `relayit-<run>`, once that has a Domain. */
-  const platformSlug = `relayit-${run.slice(-8)}`;
+  /** The api sending Relayit's own mail as Relayit HQ, once the worker has given HQ its Domain. */
   const platformFqdn = `${run}.platform.example.test`;
-  const platformServer = serverWith({
-    PLATFORM_EMAIL_FROM: `Relayit <team@${platformFqdn}>`,
-    PLATFORM_EMAIL_PROJECT: platformSlug,
-  });
+  const platformServer = serverWith({ PLATFORM_EMAIL_FROM: `Relayit <team@${platformFqdn}>` });
 
   layer(platformServer, { timeout: "60 seconds" })((it) => {
     /** The invitation emails the platform Project has accepted, oldest first. */
@@ -1923,22 +1920,43 @@ describe("dashboard operations (PostgreSQL, Redis)", () => {
       call("POST", "/auth/organization/accept-invitation", { as, body: { invitationId } });
 
     it.effect(
-      "emails an invitation as the platform Project, and lets only the invited address accept it",
+      "emails an invitation as Relayit HQ, and lets only the invited address accept it",
       () =>
         Effect.gen(function* () {
-          const operator = yield* signUp("platform-operator");
-          const platform = yield* createProject(operator, `Relayit ${run.slice(-8)}`);
-          expect(platform.slug).toBe(platformSlug);
-          const added = yield* call("POST", `/projects/${platformSlug}/domains`, {
-            as: operator,
-            body: { fqdn: platformFqdn },
-          });
-          const domainId = (added.body as { id: string }).id;
-          expect(
-            yield* call("POST", `/projects/${platformSlug}/domains/${domainId}/refresh`, {
-              as: operator,
+          // The worker, starting: HQ is made, its admins are owners, it holds the Domain.
+          const operator = yield* signUpAdmin("platform-operator");
+          yield* ensurePlatformProject({ fqdn: platformFqdn });
+          yield* ensurePlatformProject({ fqdn: platformFqdn });
+          const hq = `/projects/${PLATFORM_PROJECT_SLUG}`;
+          const db = createPromiseDb({ databaseUrl: testDatabaseUrl });
+          const platform = yield* Effect.promise(() =>
+            db.query.organization.findFirst({
+              columns: { id: true },
+              where: { platform: true },
+              with: { members: { columns: { role: true }, with: { user: true } } },
             }),
+          );
+          yield* Effect.promise(() => db.$client.end());
+          expect(
+            platform?.members.filter(
+              (row) => row.user?.email === `platform-operator-${run}@example.test`,
+            ),
+          ).toMatchObject([{ role: "owner" }]);
+          const domains = yield* call("GET", `${hq}/domains`, { as: operator });
+          const domain = (domains.body as { fqdn: string; id: string }[]).filter(
+            (row) => row.fqdn === platformFqdn,
+          );
+          expect(domain).toHaveLength(1);
+          expect(
+            yield* call("POST", `${hq}/domains/${domain[0]?.id}/refresh`, { as: operator }),
           ).toMatchObject({ body: { verificationStatus: "verified" }, status: 200 });
+          // HQ can't be deleted: the worker would make a new one without its Domain's history.
+          expect(
+            (yield* call("POST", "/auth/organization/delete", {
+              as: operator,
+              body: { organizationId: platform?.id },
+            })).status,
+          ).toBe(400);
           expect(yield* call("GET", "/config")).toMatchObject({
             body: { invitationEmails: true },
           });
@@ -1964,7 +1982,7 @@ describe("dashboard operations (PostgreSQL, Redis)", () => {
           expect(more).toHaveLength(0);
           expect(sent).toMatchObject({
             from: { address: `team@${platformFqdn}`, name: "Relayit" },
-            organizationId: platform.id,
+            organizationId: platform?.id,
             replyTo: [`inviting-owner-${run}@example.test`],
             subject: `inviting-owner invited you to Inviting ${run.slice(-8)} on Relayit`,
             to: [email],
@@ -2078,10 +2096,8 @@ describe("dashboard operations (PostgreSQL, Redis)", () => {
   });
 
   layer(
-    serverWith({
-      PLATFORM_EMAIL_FROM: "team@nowhere.example.test",
-      PLATFORM_EMAIL_PROJECT: "no-such-project",
-    }),
+    // A From on no Domain Relayit HQ holds verified (or no HQ at all): accept refuses it.
+    serverWith({ PLATFORM_EMAIL_FROM: "team@nowhere.example.test" }),
     {
       timeout: "60 seconds",
     },

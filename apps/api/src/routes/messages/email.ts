@@ -11,7 +11,8 @@ import {
   SendLimitExceeded,
   SendRefused,
 } from "../../api";
-import { type EmailContact, parseEmailFrom, refineSendEmailBody } from "./validators/email";
+import { parseEmailFrom } from "@repo/channels/email/sender";
+import { type EmailContact, refineSendEmailBody } from "./validators/email";
 
 const contactInput = (contact: EmailContact) => ({
   email: contact.email,

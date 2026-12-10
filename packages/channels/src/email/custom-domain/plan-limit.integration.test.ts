@@ -9,12 +9,13 @@ import { parseBetterAuthSecrets } from "@repo/persistence/crypto/auth-secrets";
 import { SymmetricCrypto } from "@repo/persistence/crypto/symmetric";
 import { DB, makeDbLive } from "@repo/persistence/db/effect";
 import { member, organization, user } from "@repo/persistence/db/schema";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { typeid } from "typeid-js";
 import { EmailBackend } from "../backend";
 import { DnsLookups } from "../dns-lookups";
 import { EmailManagedDns } from "../managed-dns";
+import { ensurePlatformProject } from "../platform";
 import { completeDomainClaimTransfer, createCustomDomain, deleteCustomDomain } from "./lifecycle";
 
 const testDatabaseUrl = Bun.env.TEST_DATABASE_URL;
@@ -111,6 +112,29 @@ describe("a Plan's Domain limit (PostgreSQL)", () => {
     held,
     limit,
   });
+
+  it.live(
+    "holds Relayit HQ to no Plan: its Domains are added whatever its Billing User allows",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* DB;
+        const platformFqdn = fqdn();
+        yield* ensurePlatformProject({ fqdn: platformFqdn });
+        const [hq] = yield* db
+          .update(organization)
+          .set({ billingUserId: yield* insertBillingUser(0) })
+          .where(eq(organization.platform, true))
+          .returning({ id: organization.id });
+        expect(yield* linked(hq?.id ?? "")).toContain(platformFqdn);
+
+        expect((yield* add(hq?.id ?? "")).kind).toBe("created");
+        // Run again, as every worker start does, it adds nothing.
+        yield* ensurePlatformProject({ fqdn: platformFqdn });
+        expect((yield* linked(hq?.id ?? "")).filter((name) => name === platformFqdn)).toHaveLength(
+          1,
+        );
+      }).pipe(Effect.provide(live)),
+  );
 
   it.live("accepts a Domain within the limit and refuses one more than the Plan allows", () =>
     Effect.gen(function* () {

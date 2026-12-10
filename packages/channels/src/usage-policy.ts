@@ -1,7 +1,8 @@
 import { DB } from "@repo/persistence/db/effect";
-import type { ChannelType, MessagePurpose } from "@repo/persistence/db/schema";
+import { type ChannelType, type MessagePurpose, organization } from "@repo/persistence/db/schema";
+import { eq } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Schema } from "effect";
-import { billingUserOf } from "./billing-user";
+import { billingUserIdOf } from "./billing-user";
 
 export interface UsagePolicyInput {
   readonly billingUserId?: string;
@@ -87,9 +88,11 @@ export const UsagePolicyLive = Layer.effect(
     return {
       resolve: (input) =>
         Effect.gen(function* () {
-          const billingUserId =
-            input.billingUserId ??
-            (yield* billingUserOf(db, input.organizationId).pipe(
+          const [project] = yield* db
+            .select({ billingUserId: billingUserIdOf, platform: organization.platform })
+            .from(organization)
+            .where(eq(organization.id, input.organizationId))
+            .pipe(
               Effect.mapError(
                 (cause) =>
                   new UsagePolicyError({
@@ -98,7 +101,22 @@ export const UsagePolicyLive = Layer.effect(
                     organizationId: input.organizationId,
                   }),
               ),
-            ));
+            );
+
+          // Relayit HQ sends the platform's own mail, which no customer's Plan pays for. Its
+          // counters are its own, under its id, so none of it shows in a Billing User's Usage.
+          if (project?.platform) {
+            const now = new Date(input.reservedAt);
+            return {
+              billingUserId: input.organizationId,
+              dailyLimit: null,
+              monthlyLimit: null,
+              periodEnd: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
+              periodStart: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+            } satisfies UsagePolicyResult;
+          }
+
+          const billingUserId = input.billingUserId ?? project?.billingUserId;
 
           if (!billingUserId) {
             return yield* new UsagePolicyError({

@@ -101,7 +101,7 @@ export const ProjectRef = Schema.Struct({
 /**
  * Whether this deployment bills through Stripe, offers GitHub sign-in, lets Email
  * Workspaces be edited, previewed and published (`EMAIL_WORKSPACE_EDITING=enabled`), and
- * emails invitations (`PLATFORM_EMAIL_FROM` and `PLATFORM_EMAIL_PROJECT`).
+ * emails invitations (`PLATFORM_EMAIL_FROM`).
  */
 export const DashboardConfig = Schema.Struct({
   billing: Schema.Boolean,

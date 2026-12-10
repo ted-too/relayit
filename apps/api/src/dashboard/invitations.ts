@@ -10,13 +10,12 @@ import { ApiAuth } from "../lib/auth";
 import { callAuth, operationFailed } from "./failures";
 
 /**
- * Who sends Relayit's own mail: the Project named by `PLATFORM_EMAIL_PROJECT`, from
- * `PLATFORM_EMAIL_FROM` on one of its verified Domains. None, and invitations go unsent.
+ * `PLATFORM_EMAIL_FROM`, which Relayit's own mail is sent from as Relayit HQ, on the Domain
+ * the worker adds to it. None, and invitations go unsent.
  */
-export class PlatformEmail extends Context.Service<
-  PlatformEmail,
-  Option.Option<{ readonly from: EmailFrom; readonly projectSlug: string }>
->()("api/PlatformEmail") {}
+export class PlatformEmail extends Context.Service<PlatformEmail, Option.Option<EmailFrom>>()(
+  "api/PlatformEmail",
+) {}
 
 /** Where the dashboard answers an invitation; the email links here. */
 export class InvitationLinkBase extends Context.Service<InvitationLinkBase, string>()(
@@ -47,7 +46,7 @@ export const invitationHandlers = HttpApiBuilder.group(DashboardApi, "invitation
     const linkBase = yield* InvitationLinkBase;
 
     /**
-     * Emails an invitation through accept, as the platform Project, so it is suppressed,
+     * Emails an invitation through accept, as Relayit HQ, so it is suppressed,
      * retried and tracked like any send. The invitation already stands, so a refusal is
      * logged and reported, never failed: the inviter can still share the link.
      */
@@ -56,11 +55,11 @@ export const invitationHandlers = HttpApiBuilder.group(DashboardApi, "invitation
         if (Option.isNone(platformEmail)) {
           return "not_configured" as const;
         }
-        const { from, projectSlug } = platformEmail.value;
+        const from = platformEmail.value;
         const { organizationId, userId } = yield* DashboardMember;
         const db = yield* DB;
         const [sender, project, inviter] = yield* Effect.all([
-          db.query.organization.findFirst({ columns: { id: true }, where: { slug: projectSlug } }),
+          db.query.organization.findFirst({ columns: { id: true }, where: { platform: true } }),
           db.query.organization.findFirst({
             columns: { name: true },
             where: { id: organizationId },
@@ -68,9 +67,8 @@ export const invitationHandlers = HttpApiBuilder.group(DashboardApi, "invitation
           db.query.user.findFirst({ columns: { email: true, name: true }, where: { id: userId } }),
         ]);
         if (!(sender && project && inviter)) {
-          yield* Effect.logWarning(
-            "Invitation not emailed: the platform email Project is missing",
-          ).pipe(Effect.annotateLogs({ projectSlug }));
+          // The worker makes Relayit HQ when it starts with `PLATFORM_EMAIL_FROM` set.
+          yield* Effect.logWarning("Invitation not emailed: Relayit HQ is missing");
           return "failed" as const;
         }
         const link = `${linkBase}/invitations/${invitation.id}`;

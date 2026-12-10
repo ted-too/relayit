@@ -1,16 +1,8 @@
+import { platformEmailFromConfig } from "@repo/channels/email/platform";
 import { logLevelConfig } from "@repo/logging";
 import { objectStorageConfig } from "@repo/object-storage";
 import { emailBackendConfig, selectEmailBackend } from "@repo/provider-aws/email/backend";
-import { Config, Data, Effect, Option, Redacted } from "effect";
-import { tryParseEmailFrom } from "./routes/messages/validators/email";
-
-/** `PLATFORM_EMAIL_FROM` is set but isn't an address, with or without a display name. */
-class PlatformEmailFromInvalid extends Data.TaggedError("PlatformEmailFromInvalid")<{
-  readonly value: string;
-}> {
-  override readonly message =
-    "PLATFORM_EMAIL_FROM must be an address, optionally with a name: Relayit <team@relayit.io>";
-}
+import { Config, Effect, Option, Redacted } from "effect";
 
 const filled = (group: Record<string, string | Redacted.Redacted<string>>) =>
   Object.values(group).every(
@@ -65,13 +57,6 @@ export const apiConfig = Effect.gen(function* () {
     sesRegions: Config.String("SES_REGIONS").pipe(Config.option),
     sesSecretAccessKey: Config.Redacted("SES_SECRET_ACCESS_KEY").pipe(Config.option),
     stripe: stripeConfig,
-    // Relayit's own mail (invitations so far), sent like any other through accept, as the
-    // Project with this slug, from this address on one of its verified Domains. Without
-    // both, invitations are made and their links shared by hand.
-    platformEmail: Config.all({
-      from: Config.String("PLATFORM_EMAIL_FROM"),
-      projectSlug: Config.String("PLATFORM_EMAIL_PROJECT"),
-    }).pipe(Config.option),
     // Email Workspaces' Git and builds. Without both, the Template catalog works and the
     // workspace operations answer 503.
     templatingBuilder: Config.all({
@@ -88,18 +73,7 @@ export const apiConfig = Effect.gen(function* () {
     github: Option.filter(config.github, (github) => filled(github)),
     stripe: Option.filter(config.stripe, (stripe) => filled(stripe)),
     templatingBuilder: Option.filter(config.templatingBuilder, (builder) => filled(builder)),
-    platformEmail: yield* Option.match(
-      Option.filter(config.platformEmail, (platformEmail) => filled(platformEmail)),
-      {
-        onNone: () => Effect.succeedNone,
-        onSome: ({ from, projectSlug }) => {
-          const parsed = tryParseEmailFrom(from);
-          return parsed === undefined
-            ? Effect.fail(new PlatformEmailFromInvalid({ value: from }))
-            : Effect.succeedSome({ from: parsed, projectSlug });
-        },
-      },
-    ),
+    platformEmailFrom: yield* platformEmailFromConfig,
     emailBackend: yield* emailBackendConfig({
       accessKeyId: Option.getOrUndefined(config.sesAccessKeyId),
       kind: yield* selectEmailBackend({

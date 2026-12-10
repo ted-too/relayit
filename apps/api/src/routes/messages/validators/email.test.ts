@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Result, Schema } from "effect";
-import { parseEmailFrom, refineSendEmailBody, SendEmailBody } from "./email";
+import { parseEmailFrom } from "@repo/channels/email/sender";
+import { refineSendEmailBody, SendEmailBody } from "./email";
 
 const decode = Schema.decodeUnknownResult(SendEmailBody);
 

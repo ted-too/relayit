@@ -19,7 +19,7 @@ const apiProgram = Effect.gen(function* () {
       githubSignIn: Option.isSome(config.github),
     },
     hostname: config.hostname,
-    platformEmail: config.platformEmail,
+    platformEmail: config.platformEmailFrom,
     port: config.port,
     // The worker signs with the current secret; a link signed before a rotation still verifies.
     unsubscribeSecrets: [

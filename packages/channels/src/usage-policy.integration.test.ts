@@ -5,8 +5,8 @@
  */
 import { describe, expect, it, test } from "@effect/vitest";
 import { DB, makeDbLive } from "@repo/persistence/db/effect";
-import { user } from "@repo/persistence/db/schema";
-import { sql } from "drizzle-orm";
+import { organization, user } from "@repo/persistence/db/schema";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { UsagePolicy, UsagePolicyLive } from "./usage-policy";
 
@@ -57,6 +57,35 @@ describe("the Usage policy reading user_channel.limits", () => {
         dailyLimit: 20,
         monthlyLimit: 500,
       });
+    }).pipe(Effect.provide(live)),
+  );
+
+  it.live("holds Relayit HQ to no Plan, and counts its sends apart from any Billing User's", () =>
+    Effect.gen(function* () {
+      const db = yield* DB;
+      const policies = yield* UsagePolicy;
+      // HQ's owner is on a Plan that allows no sends; HQ is the one Project flagged platform.
+      const capped = yield* resolveWith({ transactional: { dailySends: 0, monthlySends: 0 } });
+      yield* db
+        .insert(organization)
+        .values({ name: "Relayit HQ", platform: true, slug: "relayit-hq" })
+        .onConflictDoNothing();
+      const [hq] = yield* db
+        .select({ id: organization.id })
+        .from(organization)
+        .where(eq(organization.platform, true));
+      yield* db
+        .update(organization)
+        .set({ billingUserId: capped.billingUserId })
+        .where(eq(organization.platform, true));
+      expect(
+        yield* policies.resolve({
+          channel: "email",
+          organizationId: hq?.id ?? "",
+          purpose: "transactional",
+          reservedAt: new Date().toISOString(),
+        }),
+      ).toMatchObject({ billingUserId: hq?.id, dailyLimit: null, monthlyLimit: null });
     }).pipe(Effect.provide(live)),
   );
 
