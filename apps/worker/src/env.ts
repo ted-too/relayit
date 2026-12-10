@@ -1,3 +1,4 @@
+import { platformEmailFromConfig } from "@repo/channels/email/platform";
 import { logLevelConfig } from "@repo/logging";
 import { objectStorageConfig } from "@repo/object-storage";
 import { emailBackendConfig, selectEmailBackend } from "@repo/provider-aws/email/backend";
@@ -37,6 +38,7 @@ export const workerConfig = Effect.gen(function* () {
       ),
     }),
     objectStorage: yield* objectStorageConfig,
+    platformEmailFrom: yield* platformEmailFromConfig,
   };
 });
 

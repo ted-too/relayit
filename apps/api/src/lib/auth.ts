@@ -24,6 +24,8 @@ import type { ApiConfig } from "../env";
 const BILLING_USER_LEAVING =
   "Reassign the Billing User before leaving or removing this member from the Project";
 
+const PLATFORM_PROJECT_DELETE = "Relayit HQ sends the platform's own mail and can't be deleted";
+
 /**
  * better-auth, which serves `/auth/*`, resolves dashboard sessions and verifies API
  * keys, and the promise database its hooks and the key lookups use. Both are closed when
@@ -221,6 +223,14 @@ export class ApiAuth extends Context.Service<
                 // Project has gone. A failure doesn't undo the deletion; the worker removes
                 // the Domains left without a link when it next starts.
                 beforeDeleteOrganization: async ({ organization: deleting }) => {
+                  // The worker would only make it again, without its sending Domain's history.
+                  const project = await db.query.organization.findFirst({
+                    columns: { platform: true },
+                    where: { id: deleting.id },
+                  });
+                  if (project?.platform) {
+                    throw new APIError("BAD_REQUEST", { message: PLATFORM_PROJECT_DELETE });
+                  }
                   domainLinksOfDeleting.set(
                     deleting.id,
                     await db.query.organizationDomain.findMany({

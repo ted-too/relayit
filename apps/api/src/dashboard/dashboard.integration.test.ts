@@ -10,6 +10,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, layer, test } from "@effect/vitest";
+import { ensurePlatformProject, PLATFORM_PROJECT_SLUG } from "@repo/channels/email/platform";
 import { makeLocalObjectStorageLive, ObjectStorage } from "@repo/object-storage";
 import { setBanned, setPlatformAdmin } from "@repo/persistence/auth/platform-admin";
 import { ensureUserLimits } from "@repo/persistence/auth/plans";
@@ -19,6 +20,9 @@ import {
   emailDelivery,
   emailDnsRecord,
   emailDomainRegistration,
+  invitation,
+  message,
+  organizationAppEnvironment,
   sandboxDomain,
   templateChannelVariant,
   templatingWorkspace,
@@ -33,7 +37,7 @@ import {
   TemplatingBuilderHandlersLive,
   TemplatingBuilderRpcs,
 } from "@repo/templating";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { ConfigProvider, Context, Effect, Layer, Redacted } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
@@ -80,6 +84,7 @@ describe("dashboard operations (PostgreSQL, Redis)", () => {
                 githubSignIn: false,
               },
               hostname: "127.0.0.1",
+              platformEmail: config.platformEmailFrom,
               port: 0,
               unsubscribeSecrets: ["test-secret"],
             }),
@@ -265,7 +270,12 @@ describe("dashboard operations (PostgreSQL, Redis)", () => {
     it.effect("refuses every operation without a session, and reports the config without one", () =>
       Effect.gen(function* () {
         expect(yield* call("GET", "/config")).toMatchObject({
-          body: { billing: false, emailWorkspaceEditing: true, githubSignIn: false },
+          body: {
+            billing: false,
+            emailWorkspaceEditing: true,
+            githubSignIn: false,
+            invitationEmails: false,
+          },
           status: 200,
         });
         for (const [method, path] of [
@@ -273,6 +283,7 @@ describe("dashboard operations (PostgreSQL, Redis)", () => {
           ["GET", "/projects/acme/api-keys"],
           ["GET", "/projects/acme/domains"],
           ["GET", "/projects/acme/templates"],
+          ["POST", "/projects/acme/invitations"],
           ["GET", "/projects/acme/workspaces/reactEmail/entries"],
           ["GET", "/admin/projects"],
           ["POST", "/admin/domains/dom_1/pause"],
@@ -281,6 +292,21 @@ describe("dashboard operations (PostgreSQL, Redis)", () => {
           const body = method === "GET" ? undefined : { name: "x" };
           expect((yield* call(method, path, { body })).status).toBe(401);
         }
+      }),
+    );
+
+    it.effect("makes an invitation without emailing it where no platform email is set", () =>
+      Effect.gen(function* () {
+        const owner = yield* signUp("unmailed-owner");
+        const p = `/projects/${(yield* createProject(owner, `Unmailed ${run.slice(-8)}`)).slug}`;
+        const email = `unmailed-invitee-${run}@example.test`;
+
+        expect(
+          yield* call("POST", `${p}/invitations`, { as: owner, body: { email, role: "member" } }),
+        ).toMatchObject({
+          body: { email: "not_configured", invitation: { email, role: "member" } },
+          status: 200,
+        });
       }),
     );
 
@@ -1856,6 +1882,234 @@ describe("dashboard operations (PostgreSQL, Redis)", () => {
           expect(deliveries.filter((row) => row.html?.includes(html))).toHaveLength(1);
         }
         yield* Effect.promise(() => db.$client.end());
+      }),
+    );
+  });
+
+  /** The api sending Relayit's own mail as Relayit HQ, once the worker has given HQ its Domain. */
+  const platformFqdn = `${run}.platform.example.test`;
+  const platformServer = serverWith({ PLATFORM_EMAIL_FROM: `Relayit <team@${platformFqdn}>` });
+
+  layer(platformServer, { timeout: "60 seconds" })((it) => {
+    /** The invitation emails the platform Project has accepted, oldest first. */
+    const invitationEmails = (to: string) =>
+      Effect.promise(async () => {
+        const db = createPromiseDb({ databaseUrl: testDatabaseUrl });
+        const rows = await db
+          .select({
+            from: emailDelivery.from,
+            organizationId: organizationAppEnvironment.organizationId,
+            replyTo: emailDelivery.replyTo,
+            subject: emailDelivery.subject,
+            text: emailDelivery.text,
+            to: emailDelivery.to,
+          })
+          .from(emailDelivery)
+          .innerJoin(message, eq(emailDelivery.messageId, message.id))
+          .innerJoin(
+            organizationAppEnvironment,
+            eq(message.organizationAppEnvironmentId, organizationAppEnvironment.id),
+          )
+          .where(sql`${emailDelivery.to}::text like ${`%${to}%`}`)
+          .orderBy(emailDelivery.createdAt);
+        await db.$client.end();
+        return rows;
+      });
+
+    const acceptInvitation = (as: string, invitationId: string) =>
+      call("POST", "/auth/organization/accept-invitation", { as, body: { invitationId } });
+
+    it.effect(
+      "emails an invitation as Relayit HQ, and lets only the invited address accept it",
+      () =>
+        Effect.gen(function* () {
+          // The worker, starting: HQ is made, its admins are owners, it holds the Domain.
+          const operator = yield* signUpAdmin("platform-operator");
+          yield* ensurePlatformProject({ fqdn: platformFqdn });
+          yield* ensurePlatformProject({ fqdn: platformFqdn });
+          const hq = `/projects/${PLATFORM_PROJECT_SLUG}`;
+          const db = createPromiseDb({ databaseUrl: testDatabaseUrl });
+          const platform = yield* Effect.promise(() =>
+            db.query.organization.findFirst({
+              columns: { id: true },
+              where: { platform: true },
+              with: { members: { columns: { role: true }, with: { user: true } } },
+            }),
+          );
+          yield* Effect.promise(() => db.$client.end());
+          expect(
+            platform?.members.filter(
+              (row) => row.user?.email === `platform-operator-${run}@example.test`,
+            ),
+          ).toMatchObject([{ role: "owner" }]);
+          const domains = yield* call("GET", `${hq}/domains`, { as: operator });
+          const domain = (domains.body as { fqdn: string; id: string }[]).filter(
+            (row) => row.fqdn === platformFqdn,
+          );
+          expect(domain).toHaveLength(1);
+          expect(
+            yield* call("POST", `${hq}/domains/${domain[0]?.id}/refresh`, { as: operator }),
+          ).toMatchObject({ body: { verificationStatus: "verified" }, status: 200 });
+          // HQ can't be deleted: the worker would make a new one without its Domain's history.
+          expect(
+            (yield* call("POST", "/auth/organization/delete", {
+              as: operator,
+              body: { organizationId: platform?.id },
+            })).status,
+          ).toBe(400);
+          expect(yield* call("GET", "/config")).toMatchObject({
+            body: { invitationEmails: true },
+          });
+
+          const owner = yield* signUp("inviting-owner");
+          const invitee = yield* signUp("invitee");
+          const stranger = yield* signUp("stranger");
+          const project = yield* createProject(owner, `Inviting ${run.slice(-8)}`);
+          const p = `/projects/${project.slug}`;
+          const email = `invitee-${run}@example.test`;
+
+          // Invited as an admin, they are emailed from the platform's Domain with the link.
+          const invited = yield* call("POST", `${p}/invitations`, {
+            as: owner,
+            body: { email: ` ${email.toUpperCase()} `, role: "admin" },
+          });
+          expect(invited).toMatchObject({
+            body: { email: "sent", invitation: { email, role: "admin" } },
+            status: 200,
+          });
+          const invitationId = (invited.body as { invitation: { id: string } }).invitation.id;
+          const [sent, ...more] = yield* invitationEmails(email);
+          expect(more).toHaveLength(0);
+          expect(sent).toMatchObject({
+            from: { address: `team@${platformFqdn}`, name: "Relayit" },
+            organizationId: platform?.id,
+            replyTo: [`inviting-owner-${run}@example.test`],
+            subject: `inviting-owner invited you to Inviting ${run.slice(-8)} on Relayit`,
+            to: [email],
+          });
+          expect(sent?.text).toContain(`${APP}/invitations/${invitationId}`);
+
+          // Someone else signed in can't take it, nor can a member without the right invite.
+          expect((yield* acceptInvitation(stranger, invitationId)).status).toBe(403);
+          expect((yield* call("GET", `${p}/api-keys`, { as: stranger })).status).toBe(403);
+
+          // The invited address accepts, unverified as every Relayit address is, and is an admin.
+          expect((yield* acceptInvitation(invitee, invitationId)).status).toBe(200);
+          expect(
+            (yield* call("POST", `${p}/api-keys`, { as: invitee, body: { name: "Mine" } })).status,
+          ).toBe(200);
+          expect((yield* acceptInvitation(invitee, invitationId)).status).toBe(400);
+          expect(
+            yield* call("POST", `${p}/invitations`, { as: owner, body: { email, role: "member" } }),
+          ).toMatchObject({ body: { _tag: "Invalid" }, status: 422 });
+
+          // A member may not invite.
+          const memberEmail = `plain-member-${run}@example.test`;
+          const plain = yield* signUp("plain-member");
+          const asMember = yield* call("POST", `${p}/invitations`, {
+            as: owner,
+            body: { email: memberEmail, role: "member" },
+          });
+          const memberInvitationId = (asMember.body as { invitation: { id: string } }).invitation
+            .id;
+          expect((yield* acceptInvitation(plain, memberInvitationId)).status).toBe(200);
+          expect(
+            (yield* call("POST", `${p}/invitations`, {
+              as: plain,
+              body: { email: `another-${run}@example.test`, role: "member" },
+            })).status,
+          ).toBe(403);
+          expect(
+            (yield* call("POST", `${p}/invitations/${memberInvitationId}/resend`, { as: plain }))
+              .status,
+          ).toBe(403);
+        }),
+    );
+
+    it.effect("resends an invitation with a new expiry, and replaces one that has expired", () =>
+      Effect.gen(function* () {
+        const owner = yield* signUp("resending-owner");
+        const other = yield* signUp("other-owner");
+        const project = yield* createProject(owner, `Resending ${run.slice(-8)}`);
+        const otherProject = yield* createProject(other, `Other ${run.slice(-8)}`);
+        const p = `/projects/${project.slug}`;
+        const email = `resent-${run}@example.test`;
+        const first = yield* call("POST", `${p}/invitations`, {
+          as: owner,
+          body: { email, role: "member" },
+        });
+        const firstInvitation = (first.body as { invitation: { expiresAt: string; id: string } })
+          .invitation;
+
+        // Another Project's owner can't resend it through their own Project.
+        expect(
+          yield* call(
+            "POST",
+            `/projects/${otherProject.slug}/invitations/${firstInvitation.id}/resend`,
+            { as: other },
+          ),
+        ).toMatchObject({ body: { _tag: "NotFound" }, status: 404 });
+
+        // A day on, a resend keeps the invitation, moves its expiry and emails it again.
+        const db = createPromiseDb({ databaseUrl: testDatabaseUrl });
+        const pushBack = (expiresAt: Date) =>
+          Effect.promise(() =>
+            db.update(invitation).set({ expiresAt }).where(eq(invitation.id, firstInvitation.id)),
+          );
+        yield* pushBack(new Date(new Date(firstInvitation.expiresAt).getTime() - 86_400_000));
+        const resent = yield* call("POST", `${p}/invitations/${firstInvitation.id}/resend`, {
+          as: owner,
+        });
+        expect(resent).toMatchObject({
+          body: { email: "sent", invitation: { id: firstInvitation.id } },
+          status: 200,
+        });
+        expect(
+          new Date(
+            (resent.body as { invitation: { expiresAt: string } }).invitation.expiresAt,
+          ).getTime(),
+        ).toBeGreaterThan(new Date(firstInvitation.expiresAt).getTime() - 86_400_000);
+        expect(yield* invitationEmails(email)).toHaveLength(2);
+
+        // Expired, a resend makes a new invitation and cancels the old one.
+        yield* pushBack(new Date(Date.now() - 1000));
+        const replaced = yield* call("POST", `${p}/invitations/${firstInvitation.id}/resend`, {
+          as: owner,
+        });
+        expect(replaced).toMatchObject({ body: { email: "sent" }, status: 200 });
+        const replacement = (replaced.body as { invitation: { id: string } }).invitation.id;
+        expect(replacement).not.toBe(firstInvitation.id);
+        const statuses = yield* Effect.promise(() =>
+          db.query.invitation.findMany({
+            columns: { id: true, status: true },
+            where: { email },
+          }),
+        );
+        expect(Object.fromEntries(statuses.map((row) => [row.id, row.status]))).toEqual({
+          [firstInvitation.id]: "canceled",
+          [replacement]: "pending",
+        });
+        expect(yield* invitationEmails(email)).toHaveLength(3);
+        yield* Effect.promise(() => db.$client.end());
+      }),
+    );
+  });
+
+  layer(
+    // A From on no Domain Relayit HQ holds verified (or no HQ at all): accept refuses it.
+    serverWith({ PLATFORM_EMAIL_FROM: "team@nowhere.example.test" }),
+    {
+      timeout: "60 seconds",
+    },
+  )((it) => {
+    it.effect("keeps an invitation whose email could not be sent, and says so", () =>
+      Effect.gen(function* () {
+        const owner = yield* signUp("unsent-owner");
+        const p = `/projects/${(yield* createProject(owner, `Unsent ${run.slice(-8)}`)).slug}`;
+        const email = `unsent-${run}@example.test`;
+        expect(
+          yield* call("POST", `${p}/invitations`, { as: owner, body: { email, role: "member" } }),
+        ).toMatchObject({ body: { email: "failed", invitation: { email } }, status: 200 });
       }),
     );
   });

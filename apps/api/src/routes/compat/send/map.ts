@@ -1,7 +1,7 @@
 import type { AcceptTransactionalEmailInput } from "@repo/channels/email/accept";
 import { SANDBOX_FROM_LOCAL_PART } from "@repo/channels/email/sender";
 import type { PromiseDb } from "@repo/persistence/db/promise";
-import { tryParseEmailFrom } from "../../messages/validators/email";
+import { tryParseEmailFrom } from "@repo/channels/email/sender";
 import type { LegacySendRawBody, LegacySendTemplateBody } from "./validators";
 
 type LegacySendContact = NonNullable<LegacySendRawBody["contact"]>;

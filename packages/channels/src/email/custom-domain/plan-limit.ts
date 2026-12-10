@@ -2,7 +2,7 @@ import type { DatabaseTransaction } from "@repo/persistence/db/effect";
 import { organization, organizationDomain, userChannel } from "@repo/persistence/db/schema";
 import { and, countDistinct, eq, ne } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
-import { billingUserIdOf, billingUserOf } from "../../billing-user";
+import { billingUserIdOf } from "../../billing-user";
 
 /** The Billing User's Plan allows no further Domain. */
 export class DomainLimitReached extends Data.TaggedError("DomainLimitReached")<{
@@ -58,7 +58,15 @@ export const requireDomainAllowance = (
   input: { readonly customDomainId?: string; readonly organizationId: string },
 ) =>
   Effect.gen(function* () {
-    const billingUserId = yield* billingUserOf(tx, input.organizationId);
+    const [project] = yield* tx
+      .select({ billingUserId: billingUserIdOf, platform: organization.platform })
+      .from(organization)
+      .where(eq(organization.id, input.organizationId));
+    // Relayit HQ is held to no Plan: its Domain is the platform's sending Domain.
+    if (project?.platform) {
+      return;
+    }
+    const billingUserId = project?.billingUserId;
     if (!billingUserId) {
       return yield* new DomainLimitUnreadable({
         code: "billing_user_not_found",

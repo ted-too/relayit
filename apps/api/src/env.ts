@@ -1,3 +1,4 @@
+import { platformEmailFromConfig } from "@repo/channels/email/platform";
 import { logLevelConfig } from "@repo/logging";
 import { objectStorageConfig } from "@repo/object-storage";
 import { emailBackendConfig, selectEmailBackend } from "@repo/provider-aws/email/backend";
@@ -72,6 +73,7 @@ export const apiConfig = Effect.gen(function* () {
     github: Option.filter(config.github, (github) => filled(github)),
     stripe: Option.filter(config.stripe, (stripe) => filled(stripe)),
     templatingBuilder: Option.filter(config.templatingBuilder, (builder) => filled(builder)),
+    platformEmailFrom: yield* platformEmailFromConfig,
     emailBackend: yield* emailBackendConfig({
       accessKeyId: Option.getOrUndefined(config.sesAccessKeyId),
       kind: yield* selectEmailBackend({

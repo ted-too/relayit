@@ -8,7 +8,7 @@ import type { AcceptTransactionalEmailInput } from "@repo/channels/email/accept"
 import { createPromiseDb } from "@repo/persistence/db/promise";
 import { apikey } from "@repo/persistence/db/schema";
 import { eq } from "drizzle-orm";
-import { ConfigProvider, Context, Effect, Layer } from "effect";
+import { ConfigProvider, Context, Effect, Layer, Option } from "effect";
 import { HttpServer } from "effect/http";
 import { apiConfig } from "./env";
 import { apiServer } from "./http";
@@ -58,6 +58,7 @@ describe("API key auth (PostgreSQL, Redis)", () => {
             appOrigin: APP,
             dashboard: { billing: false, emailWorkspaceEditing: true, githubSignIn: false },
             hostname: "127.0.0.1",
+            platformEmail: Option.none(),
             port: 0,
             unsubscribeSecrets: ["test-secret"],
           }),

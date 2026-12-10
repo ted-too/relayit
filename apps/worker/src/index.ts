@@ -6,6 +6,7 @@ import {
 } from "@repo/channels/email/custom-domain";
 import { emailRecheckProjectSendingPauseHandler } from "@repo/channels/email/deliverability";
 import { endStuckDeliveries, makeEmailDeliverHandler } from "@repo/channels/email/delivery";
+import { ensurePlatformProject } from "@repo/channels/email/platform";
 import { ensureSandboxDomain } from "@repo/channels/email/sandbox";
 import {
   emailVerifyCustomDomainHandler,
@@ -18,7 +19,7 @@ import { getCurrentBetterAuthSecret } from "@repo/persistence/crypto/auth-secret
 import { requireMigrated } from "@repo/persistence/db/migrate";
 import { sesNotificationsUrl } from "@repo/provider-aws/email/webhooks";
 import { webhookDeliverHandler } from "@repo/webhooks";
-import { Effect, Fiber, Redacted } from "effect";
+import { Effect, Fiber, Option, Redacted } from "effect";
 import { workerConfig } from "./env";
 import { cloudflareFromConfig, makeWorkerLayer } from "./layers";
 
@@ -54,6 +55,14 @@ const workerProgram = Effect.gen(function* () {
         cloudflareZoneId: cloudflare.zoneId,
         rootDomain: cloudflare.rootDomain,
       }).pipe(Effect.catchCause(logEffectFailure("Failed to ensure the Sandbox Domain")));
+    }
+
+    // After the Sandbox Domain, whose roots a custom Domain may not be on.
+    if (Option.isSome(config.platformEmailFrom)) {
+      const { address } = config.platformEmailFrom.value;
+      yield* ensurePlatformProject({ fqdn: address.slice(address.lastIndexOf("@") + 1) }).pipe(
+        Effect.catchCause(logEffectFailure("Failed to ensure Relayit HQ")),
+      );
     }
 
     // A Delivery whose job was lost while it was `queued` or `sending` has no run left to end

@@ -5,6 +5,7 @@ import { HttpApi, HttpApiBuilder } from "effect/http-api";
 import { adminHandlers } from "./admin";
 import { apiKeyHandlers } from "./api-keys";
 import { domainHandlers } from "./domains";
+import { invitationHandlers } from "./invitations";
 import { projectHandlers } from "./projects";
 import { DashboardSessionLive, PlatformAdminLive, ProjectAccessLive } from "./session";
 import { templateHandlers } from "./templates";
@@ -22,8 +23,8 @@ const contractPaths = () => {
 
 /**
  * The dashboard's operations, at the paths `DashboardApi` gives them. `appOrigin` is the
- * only origin a change is accepted from; `billing`, `emailWorkspaceEditing` and `githubSignIn`
- * are what `GET /config` reports. Each path also takes `OPTIONS`, so the CORS middleware
+ * only origin a change is accepted from; `billing`, `emailWorkspaceEditing`, `githubSignIn`
+ * and `invitationEmails` are what `GET /config` reports. Each path also takes `OPTIONS`, so the CORS middleware
  * these routes are given (`http.ts`) answers the browser's preflight; without a route the
  * request would 404 before reaching it.
  */
@@ -32,6 +33,7 @@ export const dashboardRoutes = (options: {
   readonly billing: boolean;
   readonly emailWorkspaceEditing: boolean;
   readonly githubSignIn: boolean;
+  readonly invitationEmails: boolean;
 }) =>
   Layer.mergeAll(
     HttpApiBuilder.layer(DashboardApi).pipe(
@@ -44,6 +46,7 @@ export const dashboardRoutes = (options: {
                   billing: options.billing,
                   emailWorkspaceEditing: options.emailWorkspaceEditing,
                   githubSignIn: options.githubSignIn,
+                  invitationEmails: options.invitationEmails,
                 }),
               ),
             ),
@@ -51,6 +54,7 @@ export const dashboardRoutes = (options: {
           projectHandlers,
           apiKeyHandlers,
           domainHandlers,
+          invitationHandlers,
           adminHandlers,
           templateHandlers,
           workspaceHandlers,

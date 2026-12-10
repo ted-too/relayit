@@ -1,0 +1,2 @@
+ALTER TABLE "organization" ADD COLUMN "platform" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "organization_platform_uidx" ON "organization" ("platform") WHERE "platform";
